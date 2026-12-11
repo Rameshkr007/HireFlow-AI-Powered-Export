@@ -27,12 +27,18 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    // Only redirect to login if /api/auth/me specifically failed with 401
-    // Never hijack login/register forms or third-party service errors (like Brevo 401)
+    // Redirect to login if /api/auth/me or any protected HireFlow route reports an invalid/expired JWT token.
+    // Never hijack login/register forms or third-party service errors (like Brevo 401).
     const requestUrl = err.config?.url || '';
+    const detail = err.response?.data?.detail;
+    const isLoginOrRegister = requestUrl.includes('/api/auth/login') || requestUrl.includes('/api/auth/register');
     const isAuthVerify = requestUrl.includes('/api/auth/me');
-    
-    if (err.response?.status === 401 && isAuthVerify) {
+    const isSessionExpired =
+      detail === 'Invalid or expired token' ||
+      detail === 'User session expired. Please sign in.' ||
+      detail === 'Not authenticated';
+
+    if (err.response?.status === 401 && !isLoginOrRegister && (isAuthVerify || isSessionExpired)) {
       localStorage.removeItem('hireflow_token');
       if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
         window.location.href = '/login';

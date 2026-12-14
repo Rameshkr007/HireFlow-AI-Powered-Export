@@ -8,12 +8,14 @@ from ..services.auth_service import get_current_user
 from ..services.discovery_service import (
     discover_buyers,
     get_configured_sources,
+    _clean_domain,
 )
 from ..services.email_validation_service import is_domain_mx_valid
 from ..services.buyer_service import create_buyer, check_duplicate
 from ..schemas.buyer import BuyerCreate
 from ..utils.duplicate_utils import normalize_email
 from ..models.user import User
+from ..models.buyer import Buyer
 
 router = APIRouter(prefix="/api/discovery", tags=["discovery"])
 
@@ -26,6 +28,8 @@ class DiscoverRequest(BaseModel):
     buyer_type: str = "Importer"   # Importer | Distributor | Retailer | Wholesaler
     limit: int = 20
     auto_import: bool = True        # auto-save found buyers to DB
+    exclude_existing: bool = True   # skip buyers already in user's DB to always surface NEW buyers
+    batch: Optional[int] = None     # optional rotating batch offset
 
 
 class ImportSelectedRequest(BaseModel):
@@ -47,14 +51,29 @@ async def search_buyers(
     db: Session = Depends(get_db),
 ):
     """
-    Live buyer discovery via Apollo / Hunter / SerpAPI.
-    Optionally auto-imports found buyers (skipping duplicates).
+    Live buyer discovery via Google Places / SerpAPI / Snov / Apollo / Tradewind.
+    Automatically excludes buyers already saved in the user's database so every run discovers NEW buyers.
     """
+    existing_rows = db.query(Buyer.normalized_email, Buyer.website).filter(Buyer.user_id == current_user.id).all()
+    existing_emails = {r.normalized_email for r in existing_rows if r.normalized_email}
+    existing_domains = set()
+    for r in existing_rows:
+        if r.normalized_email and "@" in r.normalized_email:
+            existing_domains.add(r.normalized_email.split("@")[1].strip().lower())
+        if r.website:
+            dom = _clean_domain(r.website)
+            if dom:
+                existing_domains.add(dom)
+
     result = await discover_buyers(
         product=data.product,
         country=data.country,
         buyer_type=data.buyer_type,
         limit=data.limit,
+        existing_emails=existing_emails,
+        existing_domains=existing_domains,
+        exclude_existing=data.exclude_existing,
+        batch=data.batch,
     )
 
     imported = 0

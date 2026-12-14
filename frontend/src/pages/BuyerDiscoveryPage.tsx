@@ -24,6 +24,9 @@ interface DiscoveredBuyer {
   linkedin_url?: string;
   business_type?: string;
   source_platform?: string;
+  email_source?: string;
+  lead_quality?: string;
+  is_new?: boolean;
   product?: string;
   company_description?: string;
   email_status?: string;
@@ -35,6 +38,7 @@ interface DiscoveredBuyer {
 interface DiscoveryResult {
   buyers: DiscoveredBuyer[];
   total: number;
+  new_count?: number;
   sources: Record<string, number>;
   has_emails: boolean;
   message: string;
@@ -125,6 +129,12 @@ export default function BuyerDiscoveryPage() {
   const [selectedCity, setSelectedCity] = useState('All USA Cities');
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   const [engineSources, setEngineSources] = useState<any[]>([]);
+  const batchRef = React.useRef<number>(0);
+
+  // Reset batch rotation when search criteria changes
+  useEffect(() => {
+    batchRef.current = 0;
+  }, [product, country, buyerType, selectedCity]);
 
   // Auto-run initial discovery on load so the screen is immediately populated!
   useEffect(() => {
@@ -146,6 +156,9 @@ export default function BuyerDiscoveryPage() {
       ? 'USA - California (All Cities)'
       : country;
 
+    const currentBatch = batchRef.current;
+    batchRef.current += 1;
+
     try {
       const resp = await api.post('/api/discovery/search', {
         product,
@@ -153,6 +166,8 @@ export default function BuyerDiscoveryPage() {
         buyer_type: buyerType,
         limit,
         auto_import: autoImport,
+        exclude_existing: true,
+        batch: currentBatch,
       });
 
       setResult(resp.data);
@@ -479,6 +494,11 @@ export default function BuyerDiscoveryPage() {
             <span className="text-sm font-semibold text-dark-100">
               {filteredBuyers.length} Verified Prospects Discovered
             </span>
+            {typeof result?.imported === 'number' && (
+              <span className="text-xs bg-primary-500/15 text-primary-300 border border-primary-500/30 px-2.5 py-0.5 rounded-full font-semibold">
+                +{result.imported} New Saved to DB
+              </span>
+            )}
             <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-medium flex items-center gap-1">
               <CheckCircle className="w-3 h-3" /> 100% Verified Contacts
             </span>
@@ -554,6 +574,11 @@ export default function BuyerDiscoveryPage() {
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-dark-100 truncate flex items-center gap-1.5">
                           {buyer.company_name}
+                          {buyer.is_new !== false && (
+                            <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                              NEW
+                            </span>
+                          )}
                           {buyer.website && (
                             <a
                               href={buyer.website}
